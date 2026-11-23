@@ -1,6 +1,7 @@
-# Render hosts the app; Neon supplies PostgreSQL (no Render database is created).
+# Render hosts LinkPebble; Neon supplies PostgreSQL (no Render database is created).
 services:
   - type: web
+    # Preserve the service identifier for existing Blueprint deployments.
     name: linkforge
     runtime: docker
     plan: free

@@ -1,4 +1,4 @@
-# Deploy LinkForge on Render + Neon
+# Deploy LinkPebble on Render + Neon
 
 The repository's `render.yaml` creates one Docker web service on Render. PostgreSQL stays in Neon; Redis is optional and is not required for this deployment.
 
@@ -15,7 +15,7 @@ The app uses `pg` with channel binding enabled and a small five-connection pool.
 ## 2. Create a Render Blueprint
 
 1. Sign in at https://dashboard.render.com and select **New → Blueprint**.
-2. Connect `shubhankar-codes/LinkForge` and select branch `main` and `render.yaml`.
+2. Connect `shubhankar-codes/LinkForge` (the repository currently hosting LinkPebble) and select branch `main` and `render.yaml`.
 3. When prompted, paste the pooled Neon URL into `DATABASE_URL` and the direct Neon URL into `DATABASE_URL_UNPOOLED`.
 4. Review the service plan and region, then create/deploy the Blueprint.
 

@@ -6,7 +6,7 @@
 
 set -e  # exit on any error
 
-echo "🚀 Setting up SnapURL git repository..."
+echo "🚀 Setting up LinkPebble git repository..."
 
 # 1. Initialise git
 git init
@@ -41,11 +41,11 @@ echo "────────────────────────�
 echo "Next steps to push to GitHub:"
 echo ""
 echo "1. Go to https://github.com/new"
-echo "2. Create a new repo called 'url-shortener' (make it public!)"
+echo "2. Create a new repo called 'LinkPebble' (make it public!)"
 echo "3. DO NOT add README or .gitignore — we already have them"
 echo "4. Copy the repo URL and run:"
 echo ""
-echo "   git remote add origin https://github.com/YOUR_USERNAME/url-shortener.git"
+echo "   git remote add origin https://github.com/YOUR_USERNAME/LinkPebble.git"
 echo "   git branch -M main"
 echo "   git push -u origin main"
 echo ""

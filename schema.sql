@@ -1,8 +1,8 @@
 -- ============================================================
--- SnapURL — Database Schema
+-- LinkPebble — Database Schema
 -- Run once to set up the database:
---   psql -U postgres -c "CREATE DATABASE snapurl;"
---   psql -U postgres -d snapurl -f schema.sql
+--   psql -U postgres -c "CREATE DATABASE linkforge;"
+--   psql -U postgres -d linkforge -f schema.sql
 -- ============================================================
 
 -- ── USERS ────────────────────────────────────────────────────

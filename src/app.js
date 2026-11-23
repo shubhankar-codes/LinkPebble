@@ -23,7 +23,7 @@ const {notFound,errorHandler}=require('./middleware/errorHandler');
 app.use(notFound); app.use(errorHandler);
 if(require.main===module){
   const port=process.env.PORT||3000;
-  const server=app.listen(port,()=>console.log(`LinkForge: http://localhost:${port}`));
+  const server=app.listen(port,()=>console.log(`LinkPebble: http://localhost:${port}`));
   const close=()=>server.close(()=>{require('./lib/cache').redis.disconnect();require('./lib/db').pool.end().then(()=>process.exit(0));});
   process.on('SIGTERM',close);process.on('SIGINT',close);
 }

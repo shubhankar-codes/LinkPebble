@@ -1,5 +1,5 @@
 {
-  "name": "linkforge",
+  "name": "linkpebble",
   "version": "0.1.0",
   "description": "A modern URL shortener with analytics, conditional redirects, and link-in-bio pages",
   "main": "src/app.js",

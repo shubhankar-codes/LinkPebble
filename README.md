@@ -1,4 +1,6 @@
-# LinkForge
+# LinkPebble
+
+*Small links. Clear insights.*
 
 Shorten links, understand visits, and control destinations. A complete Express + PostgreSQL application with a responsive dashboard served by the same process. No frontend build step is required.
 
@@ -10,7 +12,7 @@ Requires Node.js 22+, PostgreSQL 15+, and optionally Redis 7+.
 npm install
 cp .env.example .env
 # Edit .env for your database, public BASE_URL, and random JWT_SECRET / ANALYTICS_SALT.
-createdb linkforge
+createdb linkforge # Existing database name; independent of the app brand.
 npm run db:migrate
 npm start
 ```

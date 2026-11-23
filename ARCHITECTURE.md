@@ -1,6 +1,6 @@
 # Architecture & Theory
 
-This document explains the core concepts behind how SnapURL works. Read this before writing any code — understanding _why_ helps you make better decisions throughout the build.
+This document explains the core concepts behind how LinkPebble works. Read this before writing any code — understanding _why_ helps you make better decisions throughout the build.
 
 ---
 
