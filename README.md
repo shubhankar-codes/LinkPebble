@@ -4,6 +4,8 @@
 
 Shorten links, understand visits, and control destinations. A complete Express + PostgreSQL application with a responsive dashboard served by the same process. No frontend build step is required.
 
+[View the dashboard, before-and-after screenshots and browser verification](docs/REDESIGN.md)
+
 ## Run locally
 
 Requires Node.js 22+, PostgreSQL 15+, and optionally Redis 7+.
@@ -28,7 +30,8 @@ Do not overwrite an existing `.env`. `createdb` is only needed for a new databas
 ## Features
 
 - Public URL shortening with custom slugs, transactional ID/base62 allocation, reserved-name validation, and duplicate handling.
-- Register/sign in, account-owned link lists, search, destination editing, deletion, and QR codes.
+- Register or sign in to search, filter, sort and page through saved links. Edit destinations and settings, copy a short URL or download a QR code.
+- The dashboard follows the system theme until you choose light or dark. It remembers that choice locally. Press `/` to search, Escape to close dialogs and arrow keys to explore the traffic chart.
 - Date expiry and atomic click limits, enforced even under concurrent requests. HEAD requests do not consume clicks.
 - Password-protected links with bcrypt, rate-limited unlock attempts, and short-lived HttpOnly cookies. Changing the password invalidates existing unlock cookies.
 - Ordered device/country redirect rules; first matching rule wins, with the original URL as fallback.
@@ -51,7 +54,8 @@ All request/response bodies are JSON except redirects, public HTML, and QR PNGs.
 - `GET /api/links`: owner links.
 - `PUT /api/links/:slug`: update destination/settings. Omitted settings are preserved; empty password removes protection. Slugs are immutable.
 - `DELETE /api/links/:slug`: delete an owned link and its click history.
-- `GET /api/stats/:slug?days=30`: owner analytics, 1–90 days.
+- `GET /api/stats/:slug?days=30` returns rolling owner analytics for 1–90 days.
+- `GET /api/stats/:slug?from=2026-01-01&to=2026-01-07` accepts 1–90 inclusive UTC calendar days through today. Supply both dates. This adds `previous` with `from`, `to` and `daily` for the preceding equal-length period. Daily and hourly arrays omit empty buckets. The dashboard fills those with zero.
 - `GET /api/qr/:slug`: 512px PNG of the short URL.
 - `GET /api/bio`: own bio pages and links.
 - `POST /api/bio`: create/update an owned username with `{ "username": "your-name", "title": "Your name", "bio": "About you", "links": [{ "label": "Website", "url": "https://example.com" }] }`. Array order defines display order.

@@ -10,6 +10,8 @@ const { shortenLimiter, authLimiter } = require('../middleware/rateLimiter');
 const { createError } = require('../middleware/errorHandler');
 const { validateLink, publicLink, check } = require('../services/links');
 const { isValidUrl, isValidCustomSlug } = require('../utils/validate');
+const { stats } = require('../services/stats');
+router.use((req,res,next)=>{ res.set('Cache-Control','no-store'); next(); });
 const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
 router.get('/health', wrap(async (req,res) => { await db.query('SELECT id FROM public.urls LIMIT 0'); res.json({status:'ok'}); }));
 for (const action of ['register','login']) router.post(`/auth/${action}`, authLimiter, wrap(async (req,res) => {
@@ -37,7 +39,7 @@ async function owned(req) {
 }
 router.put('/links/:slug',auth,wrap(async (req,res) => {
   const row=await owned(req);
-  const data=await validateLink({...row,...req.body,url:req.body.url || row.long_url});
+  const data=await validateLink({...row,...req.body,url:Object.hasOwn(req.body,'url') ? req.body.url : row.long_url});
   // Omitting password preserves it; an empty password removes protection.
   if (!Object.hasOwn(req.body,'password')) data.password_hash=row.password_hash;
   const updated=await db.query(`UPDATE urls SET long_url=$1,expires_at=$2,max_clicks=$3,password_hash=$4,rules=$5,og_title=$6,og_description=$7,og_image=$8 WHERE id=$9 AND user_id=$10 RETURNING *`,[data.long_url,data.expires_at,data.max_clicks,data.password_hash,JSON.stringify(data.rules),data.og_title,data.og_description,data.og_image,row.id,req.user.id]);
@@ -46,15 +48,7 @@ router.put('/links/:slug',auth,wrap(async (req,res) => {
 router.delete('/links/:slug',auth,wrap(async(req,res) => { const row=await owned(req); await db.query('DELETE FROM urls WHERE id=$1 AND user_id=$2',[row.id,req.user.id]); res.status(204).end(); }));
 router.get('/stats/:slug',auth,wrap(async(req,res) => {
   const row=await owned(req);
-  const days=Math.min(90,Math.max(1,Number(req.query.days)||30));
-  const params=[row.id,days];
-  const groups={};
-  for (const field of ['country','device','browser','referrer','utm_source','utm_medium','utm_campaign']) {
-    groups[field]=(await db.query(`SELECT COALESCE(${field},'Unknown / direct') AS label,COUNT(*)::int AS count FROM clicks WHERE url_id=$1 AND created_at>=NOW()-($2*INTERVAL '1 day') GROUP BY 1 ORDER BY 2 DESC LIMIT 20`,params)).rows;
-  }
-  const daily=(await db.query("SELECT to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS day,COUNT(*)::int AS count FROM clicks WHERE url_id=$1 AND created_at>=NOW()-($2*INTERVAL '1 day') GROUP BY 1 ORDER BY 1",params)).rows;
-  const hourly=(await db.query("SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'UTC')::int AS hour,COUNT(*)::int AS count FROM clicks WHERE url_id=$1 AND created_at>=NOW()-($2*INTERVAL '1 day') GROUP BY 1 ORDER BY 1",params)).rows;
-  res.json({link:publicLink(row),days,daily,hourly,groups,timezone:'UTC'});
+  res.json(await stats(row,req.query));
 }));
 router.get('/qr/:slug',wrap(async(req,res) => {
   const row=(await db.query('SELECT slug FROM urls WHERE slug=$1',[req.params.slug])).rows[0];
@@ -69,7 +63,7 @@ router.get('/qr/:slug',wrap(async(req,res) => {
 router.get('/bio',auth,wrap(async(req,res) => {
   const pages=(await db.query('SELECT * FROM bio_pages WHERE user_id=$1 ORDER BY id',[req.user.id])).rows;
   for (const p of pages) p.links=(await db.query('SELECT label,url FROM bio_links WHERE bio_page_id=$1 ORDER BY position,id',[p.id])).rows;
-  res.json(pages);
+  res.json(pages.map(p=>({...p,url:getBaseUrl()+'/b/'+p.username})));
 }));
 router.post('/bio',auth,wrap(async(req,res) => {
   const {username,title,bio,links}=req.body;

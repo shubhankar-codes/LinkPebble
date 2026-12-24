@@ -66,6 +66,22 @@ async function main(){
   let stats;
   for(let i=0;i<20;i++){stats=await json('/api/stats/'+link.slug,{token});if(stats.daily.reduce((n,d)=>n+d.count,0)>=2)break;await new Promise(r=>setTimeout(r,100));}
   assert.equal(stats.link.click_count,2);assert.ok(stats.groups.utm_source.some(g=>g.label==='smoke'));
+  assert.equal((await request('/api/links',{token})).headers.get('cache-control'),'no-store');
+  assert.equal((await request('/api/links/'+link.slug,{token,method:'PUT',body:{url:''}})).status,400);
+  const today=new Date().toISOString().slice(0,10);
+  const yesterday=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+  const range='/api/stats/'+link.slug+'?from='+today+'&to='+today;
+  assert.equal((await request(range,{token:users[1].token})).status,404);
+  assert.equal((await request('/api/stats/'+link.slug+'?from='+today,{token})).status,400);
+  // Place the two recorded redirects on opposite sides of midnight UTC.
+  const clicks=await db.query('SELECT id FROM clicks WHERE url_id=$1 ORDER BY id',[link.id]);
+  await db.query('UPDATE clicks SET created_at=$1 WHERE id=$2',[yesterday+'T23:59:59.999Z',clicks.rows[0].id]);
+  await db.query('UPDATE clicks SET created_at=$1 WHERE id=$2',[today+'T00:00:00Z',clicks.rows[1].id]);
+  const bounded=await json(range,{token});
+  assert.deepEqual(bounded.daily,[{day:today,count:1}]);
+  assert.deepEqual(bounded.previous,{from:yesterday,to:yesterday,daily:[{day:yesterday,count:1}]});
+  assert.deepEqual(bounded.hourly,[{hour:0,count:1}]);
+  assert.equal(bounded.groups.device.reduce((n,g)=>n+g.count,0),1);
   assert.equal((await request('/api/links/'+link.slug,{token,method:'DELETE'})).status,204);
   assert.equal((await request('/'+link.slug)).status,404);
   console.log(`PASS: ${requests} HTTP checks; auth, ownership, redirects, concurrent limits, gates, expiry, rules, analytics, QR, preview and bio pages.`);
