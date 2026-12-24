@@ -1,12 +1,127 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="LinkPebble: Small links. Clear insights. Shorten links, understand your audience, and control every destination."><title>LinkPebble — Small links. Clear insights.</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><aside class="sidebar"><a href="/" class="brand"><span class="brand-icon">↗</span> LinkPebble</a><div class="workspace-label">YOUR WORKSPACE</div><nav><button class="nav active" data-view="links"><span>⌘</span> My links <span class="nav-count" id="nav-count">0</span></button><button class="nav" data-view="bio"><span>▦</span> Link in bio</button></nav><div class="sidebar-note"><span class="spark">✧</span><h3>Small links.<br>Clear insights.</h3><p>Make every connection count.</p><div class="mini-path">↗ ───── ◇</div></div><div class="account" id="account"><span class="avatar small">G</span><div><strong>Guest workspace</strong><small>Sign in to save your links</small></div></div><button class="quiet account-action" id="auth-open">Sign in / Create account ↗</button></aside>
-<div class="shell"><header><div class="breadcrumb">Workspace <span>/</span> <strong id="crumb">My links</strong></div><button class="mobile-auth text-button" id="mobile-auth">Sign in ↗</button><span class="status-dot">Checking connection…</span></header><main><section class="page-heading"><div class="eyebrow">A BETTER WAY TO SHARE</div><div class="heading-line"><div><h1 id="page-title">Every link, a possibility<span>.</span></h1><p id="page-description">Shorten, share, and see where your links take you.</p></div><span class="outline-tag">↗ BUILT FOR CONNECTION</span></div></section>
-<div id="links-view"><section class="composer panel"><div class="section-title"><span class="icon-tile">↗</span><div><h2>Make your next connection</h2><p>A long URL. A little LinkPebble magic.</p></div></div><form id="shorten-form"><label for="url">Destination URL</label><div class="url-row"><input id="url" name="url" type="url" placeholder="https://your-very-long-url.com/something-great" required><button type="submit" id="shorten-button">Shorten link <span>↗</span></button></div><div class="composer-footer"><button type="button" class="text-button" id="advanced-toggle" aria-expanded="false">＋ Customize your link</button><span>Small links. Clear insights.</span></div><div id="advanced" hidden><div class="form-grid"><label>Custom slug<input name="custom_slug" placeholder="your-next-big-thing" minlength="3" maxlength="30" pattern="[a-zA-Z0-9-]+"></label><label>Expires on<input name="expires_at" type="datetime-local"></label><label>Click limit<input name="max_clicks" type="number" min="1" placeholder="Unlimited"></label><label>Link password<input name="password" type="password" minlength="6" maxlength="72" placeholder="Optional"></label><label>Preview title<input name="og_title" maxlength="100" placeholder="A title worth clicking"></label><label>Preview description<input name="og_description" maxlength="200" placeholder="Tell them what's waiting"></label><label class="wide">Preview image URL<input name="og_image" type="url" placeholder="https://example.com/image.jpg"></label></div><div class="rule-heading"><strong>Smart destinations</strong><button type="button" class="text-button" id="add-rule">＋ Add rule</button></div><div id="rules"></div><p class="hint">First matching rule wins. Share the preview URL to use your custom social card.</p></div></form><div id="shorten-result" hidden class="result" aria-live="polite"></div></section>
-<section class="metrics"><div class="metric"><span>Total links</span><strong id="total-links">0</strong><small>Your ideas, out in the world</small></div><div class="metric"><span>Total clicks</span><strong id="total-clicks">0</strong><small>Connections made so far</small></div><div class="metric"><span>Active links</span><strong id="active-links">0</strong><small>Ready for their next visitor</small></div></section><section class="library"><div class="library-head"><div><h2>Your link collection <span id="link-count">0</span></h2><p>A home for everything you share.</p></div><input type="search" id="search" placeholder="Search your links…" aria-label="Search your links"></div><div class="table-wrap"><table><thead><tr><th>LINK / DESTINATION</th><th>CREATED</th><th>CLICKS</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody id="link-list"></tbody></table><div id="empty" class="empty"><div>↗</div><h3>Your next great link starts here.</h3><p>Paste a URL above and make something worth sharing.</p></div></div></section><div class="bottom-note"><span>✧ A little shorter. A lot more powerful.</span><span>Made for the way you share.</span></div></div>
-<section id="bio-view" hidden class="panel"><div class="section-title"><span class="icon-tile">▦</span><div><h2>Everything you are. One link.</h2><p>Build a simple home for your favorite destinations.</p></div></div><form id="bio-form"><div class="form-grid"><label>Username<input name="username" required pattern="[a-zA-Z0-9-]{3,30}" placeholder="your-name"></label><label>Page title<input name="title" required maxlength="100" placeholder="Your name or brand"></label><label class="wide">Bio<textarea name="bio" maxlength="2000" placeholder="A little about you"></textarea></label></div><div class="rule-heading"><strong>Your links</strong><button type="button" class="text-button" id="add-bio-link">＋ Add link</button></div><div id="bio-links"></div><button type="submit">Save bio page ↗</button><div id="bio-result" aria-live="polite"></div></form><div id="saved-bios"></div></section>
-</main></div><div class="toast" id="toast" role="status" hidden></div>
-<dialog id="auth-dialog"><button class="close" data-close="auth-dialog" aria-label="Close">×</button><span class="eyebrow">YOUR NEXT CHAPTER</span><h2 id="auth-title">Welcome back.</h2><p>Keep your links and insights together.</p><form id="auth-form"><label>Email<input name="email" type="email" required autocomplete="email"></label><label>Password<input name="password" type="password" required minlength="8" maxlength="72" autocomplete="current-password"></label><p class="form-error" id="auth-error" role="alert"></p><button type="submit" id="auth-submit">Sign in ↗</button></form><button class="text-button" id="auth-switch">New here? Create an account</button></dialog>
-<dialog id="stats-dialog" class="stats-dialog"><button class="close" data-close="stats-dialog" aria-label="Close">×</button><div id="stats-content"></div></dialog>
-<dialog id="edit-dialog"><button class="close" data-close="edit-dialog" aria-label="Close">×</button><h2>Update destination</h2><p>Your short link stays the same.</p><form id="edit-form"><label>Destination URL<input name="url" type="url" required></label><div class="form-grid"><label>Expires on<input name="expires_at" type="datetime-local"></label><label>Click limit<input name="max_clicks" type="number" min="1" placeholder="Unlimited"></label><label class="wide">New password<input name="password" type="password" minlength="6" maxlength="72" placeholder="Leave blank to keep current password"></label><label class="wide">Remove password protection<select name="remove_password"><option value="no">Keep protection settings</option><option value="yes">Remove password</option></select></label><label>Preview title<input name="og_title" maxlength="100"></label><label>Preview description<input name="og_description" maxlength="200"></label><label class="wide">Preview image URL<input name="og_image" type="url"></label></div><button>Save changes ↗</button></form></dialog>
-</body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LinkPebble — Small links. Clear insights.</title>
+    <meta
+      name="description"
+      content="Shorten links, control destinations and understand visits with LinkPebble."
+    />
+    <link rel="icon" href="/mark.svg" />
+    <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wrap top">
+        <a class="brand" href="#links"
+          ><img alt="" src="/mark.svg" width="34" height="34" />LinkPebble</a
+        >
+        <nav aria-label="Workspace">
+          <a href="#links" data-icon="link-2">Links</a
+          ><a href="#analytics" data-icon="chart-no-axes-column">Analytics</a
+          ><a href="#bio" data-icon="layout-template">Link in bio</a>
+        </nav>
+        <div class="account">
+          <button class="icon-btn" id="theme"></button><span class="divider"></span>
+          <div id="session"></div>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="main" tabindex="-1">
+      <section id="links">
+        <div class="hero">
+          <div class="vista" aria-hidden="true"></div>
+          <div class="hero-content">
+            <h1>Small links. <span>Clear insights.</span></h1>
+            <p>Shorten a URL and track every click in one place.</p>
+            <form id="quick">
+              <div class="url-box">
+                <span data-icon="link-2"></span
+                ><input
+                  id="url"
+                  aria-label="Destination URL"
+                  type="url"
+                  required
+                  placeholder="Paste a long URL here"
+                  autocomplete="url"
+                /><button class="primary" type="submit">
+                  Shorten link <span data-icon="arrow-right"></span>
+                </button>
+              </div>
+              <p role="alert"></p>
+              <button type="button" id="custom" class="plain" data-icon="sliders-horizontal">
+                Customize link
+              </button>
+            </form>
+          </div>
+        </div>
+        <div id="summary"></div>
+        <div class="toolbar">
+          <h2>Your links <span id="count"></span></h2>
+          <div class="tools">
+            <label class="search"
+              ><span data-icon="search"></span
+              ><input
+                id="search"
+                type="search"
+                aria-label="Search links"
+                placeholder="Search links…"
+              /><kbd>/</kbd></label
+            >
+            <label class="select"
+              ><span data-icon="list-filter"></span
+              ><select id="filter" aria-label="Filter links">
+                <option value="all">All links</option>
+                <option value="active">Active</option>
+                <option value="expired">Expired</option>
+                <option value="protected">Protected</option>
+              </select></label
+            >
+            <label class="select"
+              ><span data-icon="arrow-down-up"></span
+              ><select id="sort" aria-label="Sort links">
+                <option value="new">Newest</option>
+                <option value="old">Oldest</option>
+                <option value="clicks">Most clicks</option>
+                <option value="az">Name A–Z</option>
+              </select></label
+            >
+            <button
+              id="refresh-links"
+              hidden
+              class="icon-btn"
+              title="Refresh links"
+              aria-label="Refresh links"
+              data-icon="refresh-cw"
+            ></button>
+          </div>
+        </div>
+        <div id="collection" aria-live="polite"></div>
+      </section>
+      <section id="analytics" hidden>
+        <div class="page-title">
+          <h1>Analytics</h1>
+          <p>Explore your traffic and compare time periods.</p>
+        </div>
+        <div id="insights"></div>
+      </section>
+      <section id="bio" hidden>
+        <div class="page-title">
+          <h1>Link in bio</h1>
+          <p>Bring your most important links together on one page.</p>
+        </div>
+        <div id="pages"></div>
+      </section>
+      <footer>
+        <span>LinkPebble</span><button class="plain" id="health">Checking connection…</button>
+      </footer>
+    </main>
+    <dialog aria-labelledby="dialog-title" id="modal"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

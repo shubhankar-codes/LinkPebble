@@ -1,58 +1,438 @@
-const $ = selector => document.querySelector(selector);
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let token=sessionStorage.getItem('lf-token');
-let user=JSON.parse(sessionStorage.getItem('lf-user')||'null');
-let links=[]; let registering=false; let editing=null;
-let toastTimer;
-function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
-async function api(path,options={}){
-  const response=await fetch(`/api${path}`,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})}});
-  if(response.status===204)return null;
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error?.message||'Something went wrong. Please try again.');
+import {
+  $,
+  all,
+  esc,
+  icon,
+  button,
+  fmt,
+  modal,
+  dialog,
+  toast,
+  formTask,
+  skeleton,
+  empty,
+  retry,
+} from './ui.js';
+import { linkEditor, bioPages } from './editors.js';
+import { analytics } from './analytics.js';
+
+let user,
+  token,
+  links = [],
+  page = 1,
+  revision = 0,
+  selected,
+  loadError,
+  loading = false;
+const pageSize = 6;
+try {
+  const stored = JSON.parse(sessionStorage.getItem('lf-user'));
+  const bearer = sessionStorage.getItem('lf-token');
+  if (typeof stored?.email === 'string' && bearer) {
+    user = stored;
+    token = bearer;
+  }
+} catch {
+  /* A malformed or unavailable session starts in guest mode. */
+}
+
+async function api(path, method = 'GET', body) {
+  const credential = token;
+  let response;
+  try {
+    response = await fetch('/api' + path, {
+      method,
+      headers: {
+        ...(credential ? { Authorization: 'Bearer ' + credential } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Connection failed. Check your network and try again.');
+  }
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+  if (credential !== token) throw new Error('Account changed. Try again.');
+  if (!response.ok || (!data && response.status !== 204)) {
+    const message = data?.error?.message || 'The server could not complete this request. Try again.';
+    if (response.status === 401 && credential) {
+      session();
+      toast('Session expired. Sign in again.');
+    }
+    throw new Error(message);
+  }
   return data;
 }
-function account(){
-  $('#account').innerHTML=`<span class="avatar small">${esc(user?.email?.[0]?.toUpperCase()||'G')}</span><div><strong>${esc(user?.email||'Guest workspace')}</strong><small>${user?'Your personal workspace':'Sign in to save your links'}</small></div>`;
-  $('#auth-open').textContent=user?'Sign out ↗':'Sign in / Create account ↗';
-  $('#mobile-auth').textContent=user?'Sign out ↗':'Sign in ↗';
+function session(data) {
+  modal.close();
+  user = data?.user;
+  token = data?.token;
+  links = [];
+  selected = null;
+  try {
+    if (user) {
+      sessionStorage.setItem('lf-user', JSON.stringify(user));
+      sessionStorage.setItem('lf-token', token);
+    } else {
+      sessionStorage.removeItem('lf-user');
+      sessionStorage.removeItem('lf-token');
+    }
+  } catch {
+    if (user) toast('Storage is disabled. Refreshing will sign you out.');
+  }
+  $('#url').value = '';
+  $('#quick [role=alert]').textContent = '';
+  reset();
+  account();
+  refresh();
 }
-function expired(l){return(l.expires_at&&Date.parse(l.expires_at)<=Date.now())||(l.max_clicks&&l.click_count>=l.max_clicks);}
-function render(){
-  const filtered=links.filter(l=>`${l.slug} ${l.long_url} ${l.og_title||''}`.toLowerCase().includes($('#search').value.toLowerCase()));
-  $('#total-links').textContent=links.length;$('#nav-count').textContent=links.length;$('#link-count').textContent=links.length;
-  $('#total-clicks').textContent=links.reduce((n,l)=>n+l.click_count,0).toLocaleString();$('#active-links').textContent=links.filter(l=>!expired(l)).length;
-  $('#empty').hidden=filtered.length>0;
-  $('#link-list').innerHTML=filtered.map(l=>`<tr><td><a class="link-main" href="${esc(l.short_url)}" target="_blank" rel="noopener">↗ ${esc(new URL(l.short_url).host)}/${esc(l.slug)}</a><span class="destination">${esc(l.long_url)}</span></td><td>${esc(new Date(l.created_at).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))}</td><td><strong>${l.click_count.toLocaleString()}</strong></td><td><span class="badge ${expired(l)?'expired':''}">${expired(l)?'Expired':l.protected?'Protected':'Active'}</span></td><td><div class="actions"><button data-copy="${esc(l.short_url)}" title="Copy short link">Copy</button>${user?`<button data-stats="${esc(l.slug)}">Stats</button><button data-edit="${esc(l.slug)}">Edit</button>`:''}<a href="/api/qr/${esc(l.slug)}" target="_blank" rel="noopener" title="QR code">QR</a><a href="/preview/${esc(l.slug)}" target="_blank" rel="noopener" title="Share this URL for a custom social preview">Preview</a>${user?`<button data-delete="${esc(l.slug)}" aria-label="Delete ${esc(l.slug)}">×</button>`:''}</div></td></tr>`).join('');
+function account() {
+  $('#refresh-links').hidden = !user;
+  $('#session').innerHTML = user
+    ? `<span class="email" title="${esc(user.email)}">${esc(user.email)}</span>${button('log-out', 'Sign out', 'id="logout"')}`
+    : '<button class="plain" data-auth="login">Sign in</button><button class="primary" data-auth="register">Create account</button>';
 }
-async function refresh(){if(token){try{links=await api('/links');}catch(e){toast(e.message);}}render();}
-$('#auth-open').onclick=()=>{if(user){token=null;user=null;links=[];sessionStorage.removeItem('lf-token');sessionStorage.removeItem('lf-user');account();render();}else $('#auth-dialog').showModal();};
-$('#mobile-auth').onclick=()=>$('#auth-open').click();
-for(const button of document.querySelectorAll('[data-close]'))button.onclick=()=>document.getElementById(button.dataset.close).close();
-$('#auth-switch').onclick=()=>{registering=!registering;$('#auth-title').textContent=registering?'Make yourself at home.':'Welcome back.';$('#auth-submit').textContent=registering?'Create account ↗':'Sign in ↗';$('#auth-switch').textContent=registering?'Already here? Sign in':'New here? Create an account';$('#auth-error').textContent='';};
-$('#auth-form').onsubmit=async e=>{e.preventDefault();const b=$('#auth-submit');b.disabled=true;$('#auth-error').textContent='';try{const data=await api(`/auth/${registering?'register':'login'}`,{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});token=data.token;user=data.user;sessionStorage.setItem('lf-token',token);sessionStorage.setItem('lf-user',JSON.stringify(user));$('#auth-dialog').close();account();await refresh();toast('Your workspace is ready.');}catch(err){$('#auth-error').textContent=err.message;}finally{b.disabled=false;}};
-$('#advanced-toggle').onclick=()=>{const show=$('#advanced').hidden;$('#advanced').hidden=!show;$('#advanced-toggle').setAttribute('aria-expanded',String(show));$('#advanced-toggle').textContent=show?'− Less customization':'＋ Customize your link';};
-$('#add-rule').onclick=()=>{const row=document.createElement('div');row.className='rule-row';row.innerHTML='<select name="type" aria-label="Rule type"><option value="device">Device</option><option value="country">Country</option></select><input name="match" placeholder="mobile / IN" aria-label="Rule match" required><input type="url" name="destination" placeholder="https://destination.com" aria-label="Rule destination" required><button type="button" aria-label="Remove rule">×</button>';row.querySelector('button').onclick=()=>row.remove();$('#rules').append(row);};
-$('#shorten-form').onsubmit=async e=>{e.preventDefault();const b=$('#shorten-button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));const data={};for(const key of ['url','custom_slug','password','og_title','og_description','og_image'])if(values[key])data[key]=values[key];if(values.expires_at)data.expires_at=new Date(values.expires_at).toISOString();if(values.max_clicks)data.max_clicks=Number(values.max_clicks);data.rules=[...document.querySelectorAll('.rule-row')].map(row=>Object.fromEntries([...row.querySelectorAll('input,select')].map(input=>[input.name,input.value])));const link=await api('/shorten',{method:'POST',body:JSON.stringify(data)});if(token)await refresh();else{links.unshift(link);render();}$('#shorten-result').hidden=false;$('#shorten-result').innerHTML=`<strong>Ready to share ↗</strong><a target="_blank" rel="noopener" href="${esc(link.short_url)}">${esc(link.short_url)}</a><button type="button" data-copy="${esc(link.short_url)}">Copy link</button>${!token?'<small>Guest links are public. Sign in before creating links to manage them.</small>':''}`;toast('One great link, ready to go.');}catch(err){toast(err.message);}finally{b.disabled=false;}};
-$('#search').oninput=render;
-document.addEventListener('click',async e=>{
- const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);toast('Link copied.');}catch{toast('Copy this URL: '+copy.dataset.copy);}}
- const del=e.target.closest('[data-delete]');if(del&&confirm('Delete this link and its analytics?')){try{await api(`/links/${del.dataset.delete}`,{method:'DELETE'});await refresh();toast('Link deleted.');}catch(err){toast(err.message);}}
- const edit=e.target.closest('[data-edit]');if(edit){editing=edit.dataset.edit;const l=links.find(l=>l.slug===editing);const f=$('#edit-form').elements;f.url.value=l.long_url;f.max_clicks.value=l.max_clicks||'';f.password.value='';f.remove_password.value='no';for(const key of ['og_title','og_description','og_image'])f[key].value=l[key]||'';f.expires_at.value=l.expires_at?new Date(Date.parse(l.expires_at)-new Date(l.expires_at).getTimezoneOffset()*60000).toISOString().slice(0,16):'';$('#edit-dialog').showModal();}
- const stats=e.target.closest('[data-stats]');if(stats)showStats(stats.dataset.stats);
+function auth(action) {
+  const register = action === 'register';
+  dialog(
+    register ? 'Create account' : 'Sign in',
+    `<form class="stack">
+ <p>${register ? 'Save new links, track clicks and publish a bio page.' : 'Access your saved links, analytics and bio pages.'}</p>
+ <label>Email<input autofocus type="email" required name="email" autocomplete="email" maxlength="255"></label>
+ <label>Password<input required type="password" name="password" autocomplete="${register ? 'new' : 'current'}-password" maxlength="72"><small>8–72 bytes</small></label>
+ <p role="alert"></p><button class="primary" type="submit">${register ? 'Create account' : 'Sign in'}</button>
+ <button type="button" class="plain" data-auth="${register ? 'login' : 'register'}">${register ? 'Already registered? Sign in' : 'New to LinkPebble? Create account'}</button></form>`,
+  );
+  const form = $('form', modal);
+  formTask(form, async (values) => {
+    const data = await api('/auth/' + action, 'POST', Object.fromEntries(values));
+    if (form.isConnected && modal.open) {
+      session(data);
+      toast(register ? 'Account created' : 'Signed in');
+    }
+  });
+}
+function expired(l) {
+  return (
+    (l.expires_at && Date.parse(l.expires_at) <= Date.now()) ||
+    (l.max_clicks && l.click_count >= l.max_clicks)
+  );
+}
+const sorters = {
+  new: (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  old: (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
+  clicks: (a, b) => b.click_count - a.click_count,
+  az: (a, b) => a.slug.localeCompare(b.slug),
+};
+function reset() {
+  $('#search').value = '';
+  $('#filter').value = 'all';
+  $('#sort').value = 'new';
+  page = 1;
+}
+function row(l) {
+  const slug = esc(l.slug);
+  return `<article class="link-row" data-slug="${slug}">
+ <span class="tile" role="img" aria-label="${l.protected ? 'Password protected' : 'Public link'}">${icon(l.protected ? 'lock-keyhole' : 'link-2')}</span>
+ <div class="details"><div class="name"><a href="${esc(l.short_url)}" target="_blank" rel="noopener">${esc(l.short_url.replace(/^https?:\/\//, ''))}</a>
+ ${button('copy', 'Copy ' + l.slug, `data-copy="${esc(l.short_url)}"`)}${expired(l) ? '<small class="badge">Expired</small>' : ''}</div>
+ <p title="${esc(l.long_url)}">${esc(l.long_url)}</p></div>
+ <time>${new Date(l.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</time>
+ <div class="actions">
+ ${user ? `<a class="clicks" href="#analytics" data-stats="${slug}" aria-label="Analytics for ${slug}, ${l.click_count} clicks">${icon('chart-no-axes-column')} ${fmt(l.click_count)} clicks</a>` : ''}
+ ${button('qr-code', 'QR code for ' + l.slug, 'data-qr')}
+ ${expired(l) ? '' : `<a class="icon-btn" aria-label="Preview ${slug}" title="Preview" href="/preview/${slug}" target="_blank" rel="noopener">${icon('eye')}</a>`}
+ ${user ? button('pencil', 'Edit ' + l.slug, 'data-edit') + button('trash-2', 'Delete ' + l.slug, 'data-delete') : ''}
+ </div></article>`;
+}
+function render() {
+  const filter = $('#filter').value,
+    query = $('#search').value.toLowerCase().trim();
+  const matches = links
+    .filter(
+      (l) =>
+        `${l.slug} ${l.long_url} ${l.og_title || ''}`.toLowerCase().includes(query) &&
+        { all: true, active: !expired(l), expired: expired(l), protected: l.protected }[filter],
+    )
+    .sort(sorters[$('#sort').value]);
+  const pages = Math.ceil(matches.length / pageSize);
+  page = Math.min(page, pages || 1);
+  $('#summary').innerHTML =
+    user && !loading && !loadError
+      ? [
+          ['link-2', 'Total links', links.length],
+          ['circle-check', 'Active links', links.filter((l) => !expired(l)).length],
+          ['mouse-pointer-click', 'Total clicks', links.reduce((n, l) => n + Number(l.click_count), 0)],
+        ]
+          .map(([i, title, n]) => `<div>${icon(i)}<span>${title}</span><strong>${fmt(n)}</strong></div>`)
+          .join('')
+      : '';
+  $('#count').textContent = loading || loadError ? '' : matches.length;
+  $('#collection').innerHTML = loading
+    ? skeleton
+    : loadError
+      ? retry(loadError)
+      : !links.length
+        ? empty(
+            'link',
+            'Your links will appear here',
+            user
+              ? 'Paste a URL above to create your first short link.'
+              : 'Guest links stay here until you leave or reload this page.',
+            user
+              ? '<button data-start>Create your first link</button>'
+              : '<button class="plain accent" data-auth="login">Sign in to save future links ' +
+                  icon('arrow-right') +
+                  '</button>',
+          )
+        : !matches.length
+          ? empty(
+              'folder-search',
+              'No matching links',
+              'Try a different search or filter.',
+              '<button data-clear>Clear filters</button>',
+            )
+          : `<div class="panel">${matches
+              .slice((page - 1) * pageSize, page * pageSize)
+              .map(row)
+              .join('')}
+ ${pages > 1 ? `<div class="pager">Page ${page} of ${pages} ${button('chevron-left', 'Previous page', 'data-prev ' + (page === 1 ? 'disabled' : ''))}${button('chevron-right', 'Next page', 'data-next ' + (page === pages ? 'disabled' : ''))}</div>` : ''}</div>`;
+}
+async function refresh() {
+  const id = ++revision;
+  loading = !!user;
+  $('#refresh-links').disabled = loading;
+  loadError = null;
+  render();
+  view();
+  if (!user) return;
+  try {
+    const data = await api('/links');
+    if (id === revision) links = data;
+  } catch (e) {
+    if (id === revision) loadError = e.message;
+  } finally {
+    if (id === revision) {
+      loading = false;
+      $('#refresh-links').disabled = false;
+      render();
+      view();
+    }
+  }
+}
+function view() {
+  const key = ['analytics', 'bio'].find((k) => location.hash === '#' + k) || 'links';
+  for (const section of all('main>section')) section.hidden = section.id !== key;
+  for (const link of all('nav a')) {
+    if (link.hash === '#' + key) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const node of [$('#insights'), $('#pages')]) node.replaceChildren();
+  if (key === 'links') return;
+  const root = key === 'analytics' ? $('#insights') : $('#pages');
+  if (!user) {
+    root.innerHTML = empty(
+      key === 'analytics' ? 'chart-spline' : 'layout-template',
+      'Sign in to continue',
+      key === 'analytics'
+        ? 'Track clicks and compare traffic for links in your account.'
+        : 'Sign in to create and manage your public pages.',
+      '<button class="primary" data-auth="login">Sign in</button>',
+    );
+    return;
+  }
+  if (key === 'bio') {
+    if (loading) root.innerHTML = skeleton;
+    else bioPages(root, api);
+    return;
+  }
+  if (loading || loadError) {
+    root.innerHTML = loading ? skeleton : retry(loadError);
+    return;
+  }
+  if (!links.length) {
+    root.innerHTML = empty(
+      'chart-spline',
+      'No links yet',
+      'Create a link to start measuring traffic.',
+      '<a href="#links" class="button">Create a link</a>',
+    );
+    return;
+  }
+  analytics(root, links, selected, api, (slug) => (selected = slug));
+}
+async function saveLink(body, original) {
+  const pendingForm = $('form', modal);
+  const link = await api(
+    original ? '/links/' + original.slug : '/shorten',
+    original ? 'PUT' : 'POST',
+    body,
+  );
+  if (original) {
+    links = links.map((l) => (l.slug === link.slug ? link : l));
+  } else {
+    links.unshift(link);
+    reset();
+    $('#quick').reset();
+    $('#quick [role=alert]').textContent = '';
+  }
+  if (user && (loading || loadError)) refresh();
+  else render();
+  if (original) {
+    if (pendingForm?.isConnected) {
+      modal.close();
+      focusRow(link.slug);
+    }
+    toast('Changes saved');
+    return;
+  }
+  if (modal.open && pendingForm !== $('form', modal)) {
+    toast('Created /' + link.slug + '. Find it under Links.');
+    return;
+  }
+  dialog(
+    'Your short link is ready',
+    `<div class="stack"><input aria-label="Short URL" readonly value="${esc(link.short_url)}">
+ ${!user ? '<p>This guest link cannot be edited or added to your account later. Copy it before leaving.</p>' : ''}
+ <button autofocus class="primary" data-copy="${esc(link.short_url)}">${icon('copy')} Copy link</button></div>`,
+  );
+}
+function focusRow(slug) {
+  ($('[data-slug="' + slug + '"] [data-edit]') || $('#search')).focus({ preventScroll: true });
+}
+function remove(link) {
+  dialog(
+    'Delete /' + link.slug + '?',
+    `<form class="stack"><p>This permanently deletes the short link and its analytics. Shared links will stop working.</p><p role="alert"></p><div class="actions"><button type="button" data-close autofocus>Cancel</button><button type="submit" class="danger">Delete link</button></div></form>`,
+  );
+  formTask($('form', modal), async () => {
+    const pendingForm = $('form', modal);
+    await api('/links/' + link.slug, 'DELETE');
+    links = links.filter((l) => l.slug !== link.slug);
+    render();
+    if (pendingForm.isConnected) {
+      modal.close();
+      $('#search').focus();
+    }
+    toast('Link deleted');
+  });
+}
+function qr(link) {
+  dialog(
+    'QR code',
+    `<div class="stack"><img class="qr" alt="QR code for /${esc(link.slug)}" src="/api/qr/${esc(link.slug)}"><p>${esc(link.short_url)}</p><a class="button primary" download="${esc(link.slug)}.png" href="/api/qr/${esc(link.slug)}">${icon('download')} Download PNG</a></div>`,
+  );
+  $('.qr', modal).onerror = () => {
+    dialog('QR code', retry('Check your connection and retry.'));
+    $('[data-retry]', modal).onclick = (e) => {
+      e.stopPropagation();
+      qr(link);
+    };
+  };
+}
+async function copy(el) {
+  try {
+    await navigator.clipboard.writeText(el.dataset.copy);
+    const glyph = $('use', el);
+    glyph.setAttribute('href', '/icons.svg#check');
+    setTimeout(() => glyph.setAttribute('href', '/icons.svg#copy'), 1800);
+    toast('Link copied');
+  } catch {
+    dialog('Copy manually', `<input aria-label="Short link" readonly value="${esc(el.dataset.copy)}">`);
+    $('input', modal).select();
+  }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('button,a');
+  if (!el) return;
+  const link = links.find((l) => l.slug === el.closest('[data-slug]')?.dataset.slug);
+  if (el.matches('[data-auth]')) auth(el.dataset.auth);
+  if (el.matches('[data-close]')) modal.close();
+  if (el.matches('#refresh-links')) refresh();
+  if (el.matches('#logout')) {
+    session();
+    toast('Signed out');
+  }
+  if (el.matches('[data-copy]')) copy(el);
+  if (el.matches('[data-clear]')) {
+    reset();
+    render();
+    $('#search').focus();
+  }
+  if (el.matches('[data-start]')) $('#url').focus();
+  if (el.matches('[data-prev],[data-next]')) {
+    page += el.hasAttribute('data-prev') ? -1 : 1;
+    render();
+    $('.link-row a').focus();
+  }
+  if (el.matches('#custom,[data-edit]')) linkEditor(link, saveLink);
+  if (el.matches('[data-delete]')) remove(link);
+  if (el.matches('[data-qr]')) qr(link);
+  if (el.matches('[data-stats]')) selected = link.slug;
+  if (el.matches('#collection [data-retry],#insights>.empty [data-retry]')) refresh();
 });
-$('#edit-form').onsubmit=async e=>{e.preventDefault();try{const f=e.target.elements;const body={url:f.url.value,expires_at:f.expires_at.value?new Date(f.expires_at.value).toISOString():null,max_clicks:f.max_clicks.value?Number(f.max_clicks.value):null,og_title:f.og_title.value,og_description:f.og_description.value,og_image:f.og_image.value};if(f.remove_password.value==='yes')body.password='';else if(f.password.value)body.password=f.password.value;await api(`/links/${editing}`,{method:'PUT',body:JSON.stringify(body)});$('#edit-dialog').close();await refresh();toast('Destination updated.');}catch(err){toast(err.message);}};
-async function showStats(slug){
- $('#stats-content').innerHTML='<p>Loading your insights…</p>';$('#stats-dialog').showModal();
- try{const s=await api(`/stats/${slug}`);const total=s.daily.reduce((n,d)=>n+d.count,0);const dayMap=new Map(s.daily.map(d=>[d.day,d.count]));const days=Array.from({length:s.days},(_,i)=>{const d=new Date();d.setUTCDate(d.getUTCDate()-(s.days-1-i));const day=d.toISOString().slice(0,10);return{day,count:dayMap.get(day)||0};});const max=Math.max(1,...days.map(d=>d.count));
- $('#stats-content').innerHTML=`<span class="eyebrow">A CLOSER LOOK</span><h2>Behind every click.</h2><p>${esc(s.link.short_url)} · Last ${s.days} days · UTC</p><div class="metrics"><div class="metric"><span>All-time clicks</span><strong>${s.link.click_count}</strong></div><div class="metric"><span>Clicks in period</span><strong>${total}</strong></div><div class="metric"><span>Countries reached</span><strong>${s.groups.country.filter(g=>g.label!=='Unknown / direct').length}</strong></div></div><h3>Clicks over time</h3><div class="chart">${days.map(d=>`<div class="chart-column" style="height:${Math.max(2,d.count/max*100)}%" title="${d.day}: ${d.count} clicks"></div>`).join('')}</div><div class="chart-labels"><span>${days[0].day}</span><span>${days.at(-1).day}</span></div><div class="stats-grid">${Object.entries({...s.groups,'hour of day (UTC)':s.hourly.map(h=>({label:`${h.hour}:00`,count:h.count}))}).map(([key,rows])=>{const max=Math.max(1,...rows.map(r=>r.count));return`<div class="stats-group"><h3>${esc(key.replaceAll('_',' '))}</h3>${rows.length?rows.map(r=>`<div class="bar-line"><span class="bar-label" title="${esc(r.label)}">${esc(r.label)}</span><div class="bar-track"><div class="bar" style="width:${r.count/max*100}%"></div></div><strong>${r.count}</strong></div>`).join(''):'<p>No visits recorded yet.</p>'}</div>`;}).join('')}</div>`;
- }catch(err){$('#stats-content').textContent=err.message;}
+formTask($('#quick'), () => saveLink({ url: $('#url').value.trim() }));
+for (const el of all('.tools input,.tools select'))
+  el.oninput = () => {
+    page = 1;
+    render();
+  };
+$('.skip').onclick = (e) => {
+  e.preventDefault();
+  $('#main').focus();
+};
+document.addEventListener('keydown', (e) => {
+  if (
+    e.key === '/' &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !modal.open &&
+    !$('#links').hidden &&
+    !e.target.matches('input,select,textarea')
+  ) {
+    e.preventDefault();
+    $('#search').focus();
+  }
+});
+function theme() {
+  const dark = document.documentElement.dataset.theme === 'dark',
+    el = $('#theme');
+  el.innerHTML = icon(dark ? 'sun' : 'moon');
+  el.title = 'Switch to ' + (dark ? 'light' : 'dark') + ' theme';
+  el.setAttribute('aria-label', el.title);
 }
-for(const nav of document.querySelectorAll('[data-view]'))nav.onclick=async()=>{document.querySelectorAll('[data-view]').forEach(n=>n.classList.toggle('active',n===nav));const bio=nav.dataset.view==='bio';$('#links-view').hidden=bio;$('#bio-view').hidden=!bio;$('#crumb').textContent=bio?'Link in bio':'My links';$('#page-title').innerHTML=bio?'One link. All of you<span>.</span>':'Every link, a possibility<span>.</span>';$('#page-description').textContent=bio?'Give your audience a place to find it all.':'Shorten, share, and see where your links take you.';if(bio&&token)loadBios();};
-function addBioLink(label='',url=''){const row=document.createElement('div');row.className='bio-row';row.innerHTML=`<input name="label" required maxlength="100" placeholder="Link label" aria-label="Link label" value="${esc(label)}"><input name="url" type="url" required placeholder="https://example.com" aria-label="Link destination" value="${esc(url)}"><button type="button" aria-label="Remove bio link">×</button>`;row.querySelector('button').onclick=()=>row.remove();$('#bio-links').append(row);}
-$('#add-bio-link').onclick=()=>addBioLink();addBioLink();
-$('#bio-form').onsubmit=async e=>{e.preventDefault();if(!token){$('#auth-dialog').showModal();return;}try{const f=e.target.elements;const data={username:f.username.value,title:f.title.value,bio:f.bio.value,links:[...document.querySelectorAll('.bio-row')].map(row=>({label:row.querySelector('[name=label]').value,url:row.querySelector('[name=url]').value}))};const p=await api('/bio',{method:'POST',body:JSON.stringify(data)});$('#bio-result').innerHTML=`<p>Live at <a target="_blank" rel="noopener" href="${esc(p.url)}">${esc(p.url)}</a></p>`;toast('Your bio page is ready.');loadBios();}catch(err){toast(err.message);}};
-async function loadBios(){try{const pages=await api('/bio');$('#saved-bios').innerHTML=pages.map(p=>`<div class="saved-bio"><a href="/b/${esc(p.username)}" target="_blank" rel="noopener">${esc(p.title)} ↗</a><button class="text-button" data-bio="${p.id}">Edit page</button></div>`).join('');for(const b of document.querySelectorAll('[data-bio]'))b.onclick=()=>{const p=pages.find(p=>p.id===Number(b.dataset.bio));const f=$('#bio-form').elements;f.username.value=p.username;f.title.value=p.title;f.bio.value=p.bio;$('#bio-links').innerHTML='';p.links.forEach(l=>addBioLink(l.label,l.url));};}catch(err){toast(err.message);}}
-account();refresh();
-
-api('/health').then(()=>$('.status-dot').textContent='Database connected').catch(()=>$('.status-dot').textContent='Database unavailable');
+$('#theme').onclick = () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  try {
+    localStorage.setItem('pebble-theme', root.dataset.theme);
+  } catch {
+    toast('Theme changed for this page only');
+  }
+  theme();
+};
+async function health() {
+  const el = $('#health');
+  el.disabled = true;
+  el.title = 'Check database connection';
+  try {
+    await api('/health');
+    el.innerHTML = '<i></i> Database connected';
+  } catch {
+    el.textContent = 'Connection failed · Retry';
+  } finally {
+    el.disabled = false;
+  }
+}
+$('#health').onclick = health;
+window.addEventListener('hashchange', () => {
+  view();
+  window.scrollTo(0, 0);
+  $('#main').focus({ preventScroll: true });
+});
+for (const el of all('[data-icon]')) el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
+account();
+theme();
+refresh();
+health();

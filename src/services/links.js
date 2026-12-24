@@ -10,7 +10,7 @@ async function validateLink(body) {
   if (body.custom_slug) { const v = isValidCustomSlug(body.custom_slug); check(v.valid, v.reason); }
   check(!body.expires_at || Number.isFinite(Date.parse(body.expires_at)), 'Invalid expiry date');
   check(!body.expires_at || Date.parse(body.expires_at) > Date.now(), 'Expiry must be in the future');
-  check(body.max_clicks == null || (Number.isSafeInteger(body.max_clicks) && body.max_clicks > 0), 'Click limit must be a positive integer');
+  check(body.max_clicks == null || (Number.isSafeInteger(body.max_clicks) && body.max_clicks > 0 && body.max_clicks <= 2147483647), 'Click limit must be an integer from 1 to 2147483647');
   const rules = body.rules || [];
   check(Array.isArray(rules) && rules.length <= 20, 'Use at most 20 rules');
   for (const r of rules) {
@@ -20,7 +20,7 @@ async function validateLink(body) {
   }
   for (const [key, limit] of [['og_title',100], ['og_description',200]]) check(!body[key] || (typeof body[key] === 'string' && body[key].length <= limit), `${key} is too long`);
   check(!body.og_image || isValidUrl(body.og_image).valid, 'Invalid preview image URL');
-  check(!body.password || (typeof body.password === 'string' && body.password.length >= 6 && body.password.length <= 72), 'Link password must be 6–72 characters');
+  check(!body.password || (typeof body.password === 'string' && body.password.length >= 6 && Buffer.byteLength(body.password) <= 72), 'Use at least 6 characters and at most 72 bytes for the link password');
   return { long_url: body.url.trim(), expires_at: body.expires_at || null, max_clicks: body.max_clicks ?? null,
     rules, password_hash: body.password ? await bcrypt.hash(body.password, 10) : null,
     og_title: body.og_title || null, og_description: body.og_description || null, og_image: body.og_image || null };
