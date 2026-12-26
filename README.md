@@ -4,6 +4,8 @@
 
 Shorten links, understand visits, and control destinations. A complete Express + PostgreSQL application with a responsive dashboard served by the same process. No frontend build step is required.
 
+![LinkPebble guest dashboard](docs/ui/after-1440.webp)
+
 [View the dashboard, before-and-after screenshots and browser verification](docs/REDESIGN.md)
 
 ## Run locally
